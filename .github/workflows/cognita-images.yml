@@ -1,0 +1,56 @@
+# Builds the Cognita images and publishes them to GitHub's container registry,
+# where render.yaml and scripts/deploy-azure.sh pick them up.
+name: Cognita images
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ master, feat/research-job-queue ]
+    paths:
+      - research-assistant/backend/**
+      - research-assistant/frontend/**
+      - .github/workflows/cognita-images.yml
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { image: api, dir: backend }
+          - { image: web, dir: frontend }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push
+        working-directory: research-assistant/${{ matrix.dir }}
+        run: |
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          ref="ghcr.io/$owner/cognita-${{ matrix.image }}"
+          args=()
+          # Vite inlines these at build time. They are public values, committed
+          # in .env.production, which .dockerignore keeps out of the build.
+          if [ "${{ matrix.image }}" = web ]; then
+            while IFS= read -r line; do args+=(--build-arg "$line"); done \
+              < <(grep -E '^VITE_[A-Z_]+=' .env.production)
+          fi
+          docker build "${args[@]}" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$ref:$GITHUB_SHA" -t "$ref:latest" .
+          # Render's free plan kills anything over 512MB. Load the app and embed
+          # a document under that same limit before publishing.
+          if [ "${{ matrix.image }}" = api ]; then
+            docker run --rm --memory=512m --memory-swap=512m \
+              -e EMBEDDING_THREADS=1 -e GROQ_API_KEY=x -e TAVILY_API_KEY=x \
+              -e DATABASE_URL=postgresql://x@localhost/x -e APP_DATABASE_URL=postgresql://x@localhost/x "$ref:latest" \
+              python -c "import api.main, resource; from rag.embeddings import embed_texts; embed_texts(['the quick brown fox jumps over the lazy dog ' * 60] * 64); print('peak MB', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)"
+          fi
+          docker push "$ref:$GITHUB_SHA"
+          docker push "$ref:latest"
