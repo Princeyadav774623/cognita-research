@@ -38,7 +38,9 @@ COPY . .
 # image's own filesystem. api.main warms the same model on startup, so this
 # stays a fast no-op there.
 ENV FASTEMBED_CACHE_PATH=/app/.fastembed_cache
-RUN python -c "from rag.embeddings import embed_query; embed_query('warmup')"
+# The placeholder keys satisfy config.Settings for this one command only.
+RUN GROQ_API_KEY=build TAVILY_API_KEY=build \
+    python -c "from rag.embeddings import embed_query; embed_query('warmup')"
 
 # Expose port
 EXPOSE 8000
