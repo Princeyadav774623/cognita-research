@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     # second always-on process costs more than it is worth. The queue behaves
     # the same either way; a separate worker scales independently.
     embedded_worker: bool = False
+    # CPU threads for the local embedding model. 0 = one per core; set 1 on
+    # small hosts, where extra threads only cost memory.
+    embedding_threads: int = 0
 
     # env_file is resolved relative to the process's working directory, which
     # is backend/ for both `uvicorn api.main:app` and `pytest` as documented

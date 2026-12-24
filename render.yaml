@@ -1,0 +1,43 @@
+# Cognita on Render's free plan: a static site plus one API service.
+# The API sleeps after 15 idle minutes and takes about a minute to wake.
+# The database stays on Supabase. Values marked sync: false are asked for in
+# the Render dashboard when the blueprint is created.
+services:
+  - type: web
+    name: cognita-research-api
+    runtime: image
+    image:
+      url: ghcr.io/princeyadav774623/cognita-api:latest
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - { key: PORT, value: "8000" }
+      - { key: ENV, value: production }
+      - { key: EMBEDDED_WORKER, value: "true" }
+      - { key: EMBEDDING_THREADS, value: "1" }
+      - { key: LANGCHAIN_TRACING_V2, value: "false" }
+      - { key: GROQ_MODEL_FAST, value: openai/gpt-oss-20b }
+      - { key: GROQ_MODEL_SMART, value: openai/gpt-oss-120b }
+      - { key: SUPABASE_URL, value: "https://birxycoynsaqlhreesoz.supabase.co" }
+      # Must match the static site's address below.
+      - { key: CORS_ORIGINS_RAW, value: "https://cognita-app.onrender.com" }
+      - { key: GROQ_API_KEY, sync: false }
+      - { key: TAVILY_API_KEY, sync: false }
+      - { key: DATABASE_URL, sync: false }
+      - { key: APP_DATABASE_URL, sync: false }
+
+  - type: web
+    name: cognita-app
+    runtime: static
+    branch: feat/research-job-queue
+    rootDir: research-assistant/frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      # The browser calls the API directly: static-site rewrites do not carry
+      # WebSockets, which research progress uses.
+      - { key: VITE_API_URL, value: "https://cognita-research-api.onrender.com" }
+    routes:
+      - { type: rewrite, source: "/*", destination: /index.html }

@@ -1,5 +1,5 @@
 # Builds the Cognita images and publishes them to GitHub's container registry,
-# where scripts/deploy-azure.sh picks them up.
+# where render.yaml and scripts/deploy-azure.sh pick them up.
 name: Cognita images
 
 on:
@@ -44,5 +44,12 @@ jobs:
           docker build "${args[@]}" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             -t "$ref:$GITHUB_SHA" -t "$ref:latest" .
+          # Render's free plan kills anything over 512MB. Load the app and embed
+          # a document under that same limit before publishing.
+          if [ "${{ matrix.image }}" = api ]; then
+            docker run --rm --memory=512m --memory-swap=512m \
+              -e EMBEDDING_THREADS=1 -e GROQ_API_KEY=x -e TAVILY_API_KEY=x "$ref:latest" \
+              python -c "import api.main, resource; from rag.embeddings import embed_texts; embed_texts(['the quick brown fox jumps over the lazy dog ' * 60] * 64); print('peak MB', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)"
+          fi
           docker push "$ref:$GITHUB_SHA"
           docker push "$ref:latest"
